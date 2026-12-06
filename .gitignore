@@ -3,3 +3,6 @@ uploads/
 .env
 *.log
 db.local.php
+*.sql
+ca.pem
+test_db.php
