@@ -1,0 +1,5 @@
+database/
+uploads/
+.env
+*.log
+db.local.php
