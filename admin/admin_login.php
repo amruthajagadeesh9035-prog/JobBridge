@@ -1,4 +1,3 @@
-
 <?php
 // Start session before sending any output
 if (session_status() === PHP_SESSION_NONE) {
