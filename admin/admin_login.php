@@ -1,12 +1,18 @@
 
 <?php
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
+// Start session before sending any output
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 
-session_start();
-require_once "../db.php";
+// Do not display PHP errors publicly
+error_reporting(0);
+ini_set('display_errors', '0');
 
-// If admin is already logged in, open dashboard
+// Database connection
+require_once __DIR__ . "/../db.php";
+
+// Redirect if admin is already logged in
 if (isset($_SESSION["admin_id"])) {
     header("Location: dashboard.php");
     exit;
@@ -14,58 +20,64 @@ if (isset($_SESSION["admin_id"])) {
 
 $error = "";
 
+// Handle login form submission
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     $username = trim($_POST["username"] ?? "");
     $password = $_POST["password"] ?? "";
 
     if ($username === "" || $password === "") {
+
         $error = "Please enter both username and password.";
+
     } else {
 
         $stmt = $conn->prepare(
             "SELECT id, username, password FROM admins WHERE username = ?"
         );
 
-        if (!$stmt) {
-            die("SQL Error: " . $conn->error);
-        }
+        if ($stmt) {
 
-        $stmt->bind_param("s", $username);
-        $stmt->execute();
+            $stmt->bind_param("s", $username);
+            $stmt->execute();
 
-        $result = $stmt->get_result();
+            $result = $stmt->get_result();
+            $admin = $result->fetch_assoc();
 
-        if ($admin = $result->fetch_assoc()) {
+            if ($admin && password_verify($password, $admin["password"])) {
 
-            if (password_verify($password, $admin["password"])) {
-
+                // Regenerate session ID after successful login
                 session_regenerate_id(true);
 
                 $_SESSION["admin_id"] = $admin["id"];
                 $_SESSION["admin_username"] = $admin["username"];
 
                 $stmt->close();
-                $conn->close();
 
                 header("Location: dashboard.php");
                 exit;
 
             } else {
+
                 $error = "Incorrect username or password.";
+
             }
 
-        } else {
-            $error = "Incorrect username or password.";
-        }
+            $stmt->close();
 
-        $stmt->close();
+        } else {
+
+            error_log("Admin login query failed: " . $conn->error);
+            $error = "Unable to process login. Please try again.";
+
+        }
     }
 }
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -198,57 +210,57 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
 <body>
 
-<div class="login-container">
+    <div class="login-container">
 
-    <div class="logo">CareerConnect</div>
+        <div class="logo">CareerConnect</div>
 
-    <p class="subtitle">Your Career, Our Priority</p>
+        <p class="subtitle">Your Career, Our Priority</p>
 
-    <h2>Admin Login</h2>
+        <h2>Admin Login</h2>
 
-    <?php if ($error !== ""): ?>
-        <div class="error">
-            <?php echo htmlspecialchars($error); ?>
-        </div>
-    <?php endif; ?>
+        <?php if ($error !== ""): ?>
+            <div class="error">
+                <?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?>
+            </div>
+        <?php endif; ?>
 
-    <form method="POST" action="">
+        <form method="POST" action="">
 
-        <div class="form-group">
-            <label for="username">Admin Username</label>
+            <div class="form-group">
+                <label for="username">Admin Username</label>
 
-            <input
-                type="text"
-                id="username"
-                name="username"
-                placeholder="Enter admin username"
-                required
-                autocomplete="username"
-            >
-        </div>
+                <input
+                    type="text"
+                    id="username"
+                    name="username"
+                    placeholder="Enter admin username"
+                    required
+                    autocomplete="username"
+                >
+            </div>
 
-        <div class="form-group">
-            <label for="password">Password</label>
+            <div class="form-group">
+                <label for="password">Password</label>
 
-            <input
-                type="password"
-                id="password"
-                name="password"
-                placeholder="Enter admin password"
-                required
-                autocomplete="current-password"
-            >
-        </div>
+                <input
+                    type="password"
+                    id="password"
+                    name="password"
+                    placeholder="Enter admin password"
+                    required
+                    autocomplete="current-password"
+                >
+            </div>
 
-        <button type="submit">Login</button>
+            <button type="submit">Login</button>
 
-    </form>
+        </form>
 
-    <a href="../index.php" class="back-link">
-        Back to Home
-    </a>
+        <a href="../index.php" class="back-link">
+            Back to Home
+        </a>
 
-</div>
+    </div>
 
 </body>
 </html>
