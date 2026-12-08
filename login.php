@@ -255,13 +255,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     <p class="subtitle">
         Login to access your CareerConnect account.
     </p>
-
     <?php if ($error !== ""): ?>
         <div class="error">
             <?= htmlspecialchars($error, ENT_QUOTES, "UTF-8") ?>
         </div>
     <?php endif; ?>
-
     <form method="POST" action="login.php">
 
         <label for="registration_id">Registration ID</label>
