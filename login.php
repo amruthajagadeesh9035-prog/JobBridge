@@ -1,8 +1,5 @@
 
 <?php
-// IMPORTANT: Keep this as the very first content in the file.
-// Save the file as UTF-8 without BOM.
-
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
@@ -11,59 +8,64 @@ require_once __DIR__ . "/db.php";
 
 $error = "";
 
+// Redirect if applicant is already logged in
+if (isset($_SESSION["applicant_id"])) {
+    header("Location: applicant_dashboard.php");
+    exit;
+}
+
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
-    $registration_id = trim($_POST["registration_id"] ?? "");
+    $registration_id = strtoupper(trim($_POST["registration_id"] ?? ""));
     $password = $_POST["password"] ?? "";
 
     if ($registration_id === "" || $password === "") {
-        $error = "Please enter your Registration ID and Password.";
+
+        $error = "Please enter your Registration ID and password.";
+
     } else {
 
-        $stmt = $conn->prepare(
-            "SELECT id, registration_id, full_name, email, password_hash
-             FROM applicants
-             WHERE registration_id = ?
-             LIMIT 1"
-        );
+        $sql = "SELECT id, registration_id, full_name, email, password_hash
+                FROM applicants
+                WHERE registration_id = ?
+                LIMIT 1";
+
+        $stmt = $conn->prepare($sql);
 
         if (!$stmt) {
-            error_log("Applicant login prepare failed: " . $conn->error);
-            $error = "Unable to process login right now. Please try again.";
+            error_log("Login prepare failed: " . $conn->error);
+            $error = "Something went wrong. Please try again.";
+
         } else {
 
             $stmt->bind_param("s", $registration_id);
             $stmt->execute();
 
             $result = $stmt->get_result();
+            $applicant = $result->fetch_assoc();
 
-            if ($result && $result->num_rows === 1) {
+            if (
+                $applicant &&
+                !empty($applicant["password_hash"]) &&
+                password_verify($password, $applicant["password_hash"])
+            ) {
 
-                $applicant = $result->fetch_assoc();
+                // Regenerate session ID after successful login
+                session_regenerate_id(true);
 
-                if (
-                    !empty($applicant["password_hash"]) &&
-                    password_verify($password, $applicant["password_hash"])
-                ) {
+                $_SESSION["applicant_id"] = $applicant["id"];
+                $_SESSION["applicant_registration_id"] = $applicant["registration_id"];
+                $_SESSION["applicant_name"] = $applicant["full_name"];
+                $_SESSION["applicant_email"] = $applicant["email"];
 
-                    session_regenerate_id(true);
+                $stmt->close();
 
-                    $_SESSION["applicant_id"] = $applicant["id"];
-                    $_SESSION["applicant_registration_id"] = $applicant["registration_id"];
-                    $_SESSION["applicant_name"] = $applicant["full_name"];
-                    $_SESSION["applicant_email"] = $applicant["email"];
-
-                    $stmt->close();
-
-                    header("Location: applicant_dashboard.php");
-                    exit;
-
-                } else {
-                    $error = "Incorrect Registration ID or Password.";
-                }
+                header("Location: applicant_dashboard.php");
+                exit;
 
             } else {
-                $error = "Incorrect Registration ID or Password.";
+
+                $error = "Invalid Registration ID or password.";
             }
 
             $stmt->close();
@@ -71,141 +73,166 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     }
 }
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Applicant Login | CareerConnect</title>
+
     <link rel="stylesheet" href="css/style.css">
 
     <style>
         * {
+            margin: 0;
+            padding: 0;
             box-sizing: border-box;
+            font-family: Arial, sans-serif;
         }
 
         body {
-            margin: 0;
-            font-family: Arial, sans-serif;
-            background: #f4f7fb;
-            color: #243247;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #eef2ff, #f8fafc);
+            display: flex;
+            flex-direction: column;
         }
 
         nav {
-            background: #102b46;
+            width: 100%;
             padding: 18px 7%;
+            background: #172554;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            flex-wrap: wrap;
-            gap: 15px;
         }
 
-        nav .logo {
+        .logo {
             color: white;
-            font-size: 24px;
+            font-size: 25px;
             font-weight: bold;
             text-decoration: none;
         }
 
-        nav .links {
-            display: flex;
-            gap: 22px;
-            flex-wrap: wrap;
-        }
-
-        nav .links a {
+        nav a {
             color: white;
             text-decoration: none;
+            margin-left: 22px;
             font-size: 15px;
         }
 
-        nav .links a:hover {
-            color: #f5bd55;
+        nav a:hover {
+            color: #fbbf24;
         }
 
         .login-container {
-            width: 90%;
+            width: 100%;
             max-width: 430px;
             margin: 65px auto;
             padding: 35px;
             background: white;
-            border-radius: 12px;
-            box-shadow: 0 5px 25px rgba(0,0,0,0.08);
+            border-radius: 14px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.10);
         }
 
-        .login-container h2 {
+        .login-container h1 {
             text-align: center;
-            color: #102b46;
+            color: #172554;
             margin-bottom: 10px;
         }
 
         .subtitle {
             text-align: center;
-            color: #68778a;
+            color: #64748b;
             margin-bottom: 28px;
+            font-size: 14px;
         }
 
         label {
             display: block;
-            margin: 15px 0 7px;
+            margin-bottom: 8px;
             font-weight: bold;
+            color: #334155;
         }
 
         input {
             width: 100%;
             padding: 13px;
-            border: 1px solid #ccd5df;
-            border-radius: 6px;
+            margin-bottom: 20px;
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+            outline: none;
             font-size: 15px;
         }
 
         input:focus {
-            outline: none;
-            border-color: #1769aa;
+            border-color: #2563eb;
+            box-shadow: 0 0 0 2px rgba(37,99,235,0.12);
         }
 
         button {
             width: 100%;
             padding: 14px;
-            margin-top: 23px;
-            background: #1769aa;
+            background: #1d4ed8;
             color: white;
             border: none;
-            border-radius: 6px;
+            border-radius: 7px;
             font-size: 16px;
             font-weight: bold;
             cursor: pointer;
         }
 
         button:hover {
-            background: #102b46;
+            background: #1e40af;
         }
 
         .error {
+            background: #fee2e2;
+            color: #b91c1c;
             padding: 12px;
-            margin-bottom: 15px;
-            color: #a12626;
-            background: #ffeaea;
-            border-radius: 6px;
+            border-radius: 7px;
+            margin-bottom: 18px;
             text-align: center;
+            font-size: 14px;
         }
 
         .register-link {
             text-align: center;
             margin-top: 22px;
+            color: #64748b;
+            font-size: 14px;
         }
 
         .register-link a {
-            color: #1769aa;
+            color: #1d4ed8;
             font-weight: bold;
             text-decoration: none;
         }
 
         footer {
+            margin-top: auto;
+            padding: 18px;
             text-align: center;
-            padding: 20px;
-            color: #68778a;
+            background: #172554;
+            color: white;
+            font-size: 13px;
+        }
+
+        @media (max-width: 600px) {
+            nav {
+                flex-direction: column;
+                gap: 14px;
+            }
+
+            nav a {
+                margin: 0 7px;
+            }
+
+            .login-container {
+                margin: 35px 18px;
+                width: auto;
+            }
         }
     </style>
 </head>
@@ -215,16 +242,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 <nav>
     <a href="index.php" class="logo">CareerConnect</a>
 
-    <div class="links">
+    <div>
         <a href="index.php">Home</a>
-        <a href="index.php#about">About</a>
-        <a href="index.php#jobs">Jobs</a>
+        <a href="register.php">Register</a>
+        <a href="login.php">Applicant Login</a>
     </div>
 </nav>
 
 <div class="login-container">
 
-    <h2>Applicant Login</h2>
+    <h1>Applicant Login</h1>
 
     <p class="subtitle">
         Login to access your CareerConnect account.
@@ -232,23 +259,25 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     <?php if ($error !== ""): ?>
         <div class="error">
-            <?php echo htmlspecialchars($error); ?>
+            <?= htmlspecialchars($error, ENT_QUOTES, "UTF-8") ?>
         </div>
     <?php endif; ?>
 
     <form method="POST" action="login.php">
 
         <label for="registration_id">Registration ID</label>
+
         <input
             type="text"
             id="registration_id"
             name="registration_id"
             placeholder="Enter your Registration ID"
-            value="<?php echo htmlspecialchars($_POST["registration_id"] ?? ""); ?>"
+            value="<?= htmlspecialchars($_POST["registration_id"] ?? "", ENT_QUOTES, "UTF-8") ?>"
             required
         >
 
         <label for="password">Password</label>
+
         <input
             type="password"
             id="password"
@@ -269,7 +298,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 </div>
 
 <footer>
-    &copy; <?php echo date("Y"); ?> CareerConnect. All rights reserved.
+    &copy; <?= date("Y") ?> CareerConnect. All Rights Reserved.
 </footer>
 
 </body>

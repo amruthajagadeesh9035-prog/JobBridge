@@ -1,18 +1,24 @@
 
 <?php
-session_start();
-require_once "db.php";
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+require_once __DIR__ . "/db.php";
 
 $job_id = filter_input(INPUT_GET, "id", FILTER_VALIDATE_INT);
 
-if (!$job_id) {
+if (!$job_id || $job_id <= 0) {
     die("Invalid job selected.");
 }
 
 // Fetch job details
-$stmt = $conn->prepare("SELECT * FROM jobs WHERE id = ?");
+$stmt = $conn->prepare(
+    "SELECT * FROM jobs WHERE id = ? LIMIT 1"
+);
 $stmt->bind_param("i", $job_id);
 $stmt->execute();
+
 $job = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
@@ -23,49 +29,95 @@ if (!$job) {
 $message = "";
 $message_type = "";
 
+$applicant_id = isset($_SESSION["applicant_id"])
+    ? (int)$_SESSION["applicant_id"]
+    : 0;
+
+// Process application
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
-    $registration_id = trim($_POST["registration_id"] ?? "");
-    $email = trim($_POST["email"] ?? "");
+    // Use logged-in applicant if available
+    if ($applicant_id <= 0) {
 
-    if ($registration_id === "" || $email === "") {
-        $message = "Please enter your Registration ID and email.";
-        $message_type = "error";
-    } else {
+        $registration_id = trim($_POST["registration_id"] ?? "");
+        $email = trim($_POST["email"] ?? "");
 
-        // Verify applicant details
-        $stmt = $conn->prepare(
-            "SELECT id FROM applicants
-             WHERE registration_id = ? AND email = ?"
-        );
-        $stmt->bind_param("ss", $registration_id, $email);
-        $stmt->execute();
-        $applicant = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
+        if ($registration_id === "" || $email === "") {
 
-        if (!$applicant) {
-            $message = "Applicant not found. Please check your Registration ID and email.";
+            $message = "Please enter your Registration ID and email.";
             $message_type = "error";
+
         } else {
 
-            $applicant_id = (int)$applicant["id"];
-
-            // Insert application
+            // Verify applicant
             $stmt = $conn->prepare(
-                "INSERT INTO job_applications (applicant_id, job_id)
-                 VALUES (?, ?)"
+                "SELECT id FROM applicants
+                 WHERE registration_id = ? AND email = ?
+                 LIMIT 1"
             );
+
+            $stmt->bind_param("ss", $registration_id, $email);
+            $stmt->execute();
+
+            $applicant = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            if (!$applicant) {
+                $message = "Applicant not found. Please check your details.";
+                $message_type = "error";
+            } else {
+                $applicant_id = (int)$applicant["id"];
+            }
+        }
+    }
+
+    if ($applicant_id > 0 && $message_type !== "error") {
+
+        // Check if already applied
+        $stmt = $conn->prepare(
+            "SELECT id FROM job_applications
+             WHERE applicant_id = ? AND job_id = ?
+             LIMIT 1"
+        );
+
+        $stmt->bind_param("ii", $applicant_id, $job_id);
+        $stmt->execute();
+
+        $existing = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if ($existing) {
+
+            $message = "You have already applied for this job.";
+            $message_type = "error";
+
+        } else {
+
+            // Insert new application
+            $stmt = $conn->prepare(
+                "INSERT INTO job_applications
+                 (applicant_id, job_id, application_status)
+                 VALUES (?, ?, 'Pending')"
+            );
+
             $stmt->bind_param("ii", $applicant_id, $job_id);
 
-            if ($stmt->execute()) {
+            try {
+
+                $stmt->execute();
+
                 $message = "Your job application has been submitted successfully!";
                 $message_type = "success";
-            } else {
-                if ($stmt->errno === 1062) {
+
+            } catch (mysqli_sql_exception $e) {
+
+                if ($e->getCode() === 1062) {
                     $message = "You have already applied for this job.";
                 } else {
+                    error_log("Job application error: " . $e->getMessage());
                     $message = "Unable to submit your application. Please try again.";
                 }
+
                 $message_type = "error";
             }
 
@@ -77,9 +129,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Apply for Job | CareerConnect</title>
 
     <link rel="stylesheet" href="css/style.css">
@@ -176,39 +230,74 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     <h2>Apply for Job</h2>
 
     <div class="job-info">
-        <h3><?php echo htmlspecialchars($job["job_title"]); ?></h3>
-        <p><strong>Company:</strong>
-            <?php echo htmlspecialchars($job["company_name"]); ?></p>
-        <p><strong>Location:</strong>
-            <?php echo htmlspecialchars($job["location"]); ?></p>
+
+        <h3>
+            <?= htmlspecialchars($job["job_title"]) ?>
+        </h3>
+
+        <p>
+            <strong>Company:</strong>
+            <?= htmlspecialchars($job["company_name"]) ?>
+        </p>
+
+        <p>
+            <strong>Location:</strong>
+            <?= htmlspecialchars($job["location"]) ?>
+        </p>
+
     </div>
 
     <?php if ($message !== ""): ?>
-        <div class="message <?php echo $message_type; ?>">
-            <?php echo htmlspecialchars($message); ?>
+
+        <div class="message <?= htmlspecialchars($message_type) ?>">
+            <?= htmlspecialchars($message) ?>
         </div>
+
     <?php endif; ?>
 
-    <?php if ($message_type !== "success"): ?>
+    <?php if ($message_type !== "success" && !$applicant_id): ?>
 
-        <form method="POST"
-              action="apply_job.php?id=<?php echo $job_id; ?>">
+        <form method="POST" action="apply_job.php?id=<?= $job_id ?>">
 
-            <label>Registration ID</label>
-            <input type="text" name="registration_id"
-                   placeholder="Enter your Registration ID" required>
+            <label for="registration_id">Registration ID</label>
 
-            <label>Email Address</label>
-            <input type="email" name="email"
-                   placeholder="Enter your registered email" required>
+            <input
+                type="text"
+                id="registration_id"
+                name="registration_id"
+                placeholder="Enter your Registration ID"
+                value="<?= htmlspecialchars($_POST["registration_id"] ?? "") ?>"
+                required
+            >
 
+            <label for="email">Email Address</label>
+
+            <input
+                type="email"
+                id="email"
+                name="email"
+                placeholder="Enter your registered email"
+                value="<?= htmlspecialchars($_POST["email"] ?? "") ?>"
+                required
+            >
+
+            <button type="submit">
+                Submit Application
+            </button>
+
+        </form>
+
+    <?php elseif ($message_type !== "success" && $applicant_id): ?>
+
+        <form method="POST" action="apply_job.php?id=<?= $job_id ?>">
             <button type="submit">Submit Application</button>
-
         </form>
 
     <?php endif; ?>
 
-    <a class="back-link" href="jobs.php">Back to Jobs</a>
+    <a class="back-link" href="jobs.php">
+        Back to Jobs
+    </a>
 
 </div>
 
