@@ -1,5 +1,9 @@
 
 <?php
+
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
+// Load local database configuration
 $localConfigFile = __DIR__ . "/db.local.php";
 $localConfig = [];
 
@@ -7,42 +11,66 @@ if (file_exists($localConfigFile)) {
     $localConfig = require $localConfigFile;
 }
 
+// Read database settings
 $host = getenv("DB_HOST") ?: ($localConfig["host"] ?? "");
 $username = getenv("DB_USER") ?: ($localConfig["username"] ?? "");
 $password = getenv("DB_PASSWORD") ?: ($localConfig["password"] ?? "");
 $database = getenv("DB_NAME") ?: ($localConfig["database"] ?? "");
-$port = (int)(getenv("DB_PORT") ?: ($localConfig["port"] ?? 3306));
+$port = (int)(getenv("DB_PORT") ?: ($localConfig["port"] ?? 4000));
 
-$sslEnabled = strtolower(getenv("DB_SSL") ?: ($localConfig["ssl"] ?? "false")) === "true";
+// Correctly interpret Boolean or text SSL settings
+$sslValue = getenv("DB_SSL");
+
+if ($sslValue === false || $sslValue === "") {
+    $sslValue = $localConfig["ssl"] ?? false;
+}
+
+$sslEnabled = filter_var($sslValue, FILTER_VALIDATE_BOOLEAN);
+
+// Read CA certificate path
 $caPath = getenv("DB_SSL_CA") ?: ($localConfig["ssl_ca"] ?? "");
 
-if (!$host || !$username || !$database) {
+if (!$caPath) {
+    $caPath = __DIR__ . "/isrgrootx1.pem";
+}
+
+// Validate configuration
+if (!$host || !$username || !$database || !$password) {
     error_log("Database configuration is incomplete.");
     http_response_code(500);
     exit("Database configuration is incomplete.");
 }
 
-if ($sslEnabled) {
-    // Use the operating system's trusted CA bundle if no path is supplied.
-    if (!$caPath && file_exists("/etc/ssl/certs/ca-certificates.crt")) {
-        $caPath = "/etc/ssl/certs/ca-certificates.crt";
-    }
+// Never connect to TiDB without SSL
+if (!$sslEnabled) {
+    error_log("SSL is disabled. Secure database connection required.");
+    http_response_code(500);
+    exit("Secure database connection is required.");
+}
 
-    if (!$caPath || !is_file($caPath)) {
-        error_log("Database SSL CA certificate is missing.");
-        http_response_code(500);
-        exit("Database SSL certificate is not configured.");
-    }
+if (!is_file($caPath)) {
+    error_log("Database CA certificate not found.");
+    http_response_code(500);
+    exit("Database CA certificate is missing.");
+}
 
+try {
     $conn = mysqli_init();
 
-    if (defined("MYSQLI_OPT_SSL_VERIFY_SERVER_CERT")) {
-        $conn->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, true);
-    }
+    $conn->options(
+        MYSQLI_OPT_SSL_VERIFY_SERVER_CERT,
+        true
+    );
 
-    $conn->ssl_set(null, null, $caPath, null, null);
+    $conn->ssl_set(
+        null,
+        null,
+        $caPath,
+        null,
+        null
+    );
 
-    $connected = $conn->real_connect(
+    $conn->real_connect(
         $host,
         $username,
         $password,
@@ -52,20 +80,11 @@ if ($sslEnabled) {
         MYSQLI_CLIENT_SSL
     );
 
-    if (!$connected) {
-        error_log("Secure database connection failed: " . $conn->connect_error);
-        http_response_code(500);
-        exit("Database connection failed. Please try again later.");
-    }
-} else {
-    $conn = new mysqli($host, $username, $password, $database, $port);
+    $conn->set_charset("utf8mb4");
 
-    if ($conn->connect_error) {
-        error_log("Database connection failed: " . $conn->connect_error);
-        http_response_code(500);
-        exit("Database connection failed. Please try again later.");
-    }
+} catch (mysqli_sql_exception $e) {
+    error_log("Secure TiDB connection failed: " . $e->getMessage());
+    http_response_code(500);
+    exit("Database connection failed. Please check your configuration.");
 }
-
-$conn->set_charset("utf8mb4");
 ?>

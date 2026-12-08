@@ -6,3 +6,15 @@ db.local.php
 *.sql
 ca.pem
 test_db.php
+
+# Temporary testing files
+db_test.php
+test.php
+generate_hash.php
+reset_admin_hash.php
+admin/dashboard_backup.php
+
+# Certificate files
+*.pem
+
+!ca.pem

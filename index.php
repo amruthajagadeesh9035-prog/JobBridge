@@ -20,6 +20,7 @@ require_once "db.php";
             <a href="index.php">Home</a>
             <a href="#about">About</a>
             <a href="#jobs">Jobs</a>
+            <a href="login.php">Applicant Login</a>
             <a href="admin/admin_login.php">Admin</a>
         </div>
 
@@ -41,7 +42,7 @@ require_once "db.php";
 
         <div class="hero-buttons">
             <a href="register.php" class="primary-button">Apply for Jobs</a>
-            <a href="#about" class="secondary-button">Explore More</a>
+            <a href="login.php" class="secondary-button">Applicant Login</a>
         </div>
     </div>
 </section>

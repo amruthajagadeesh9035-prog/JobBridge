@@ -1,7 +1,6 @@
 .git/
 .env
 db.local.php
-ca.pem
 *.sql
 *.log
 database/
