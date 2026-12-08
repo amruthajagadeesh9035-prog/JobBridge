@@ -1,19 +1,23 @@
-```php
+
 <?php
-session_start();
-require_once "db.php";
+// IMPORTANT: Keep this as the very first content in the file.
+// Save the file as UTF-8 without BOM.
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+require_once __DIR__ . "/db.php";
 
 $error = "";
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
-    $registration_id = strtoupper(trim($_POST["registration_id"] ?? ""));
+    $registration_id = trim($_POST["registration_id"] ?? "");
     $password = $_POST["password"] ?? "";
 
     if ($registration_id === "" || $password === "") {
-
-        $error = "Please enter your Registration ID and password.";
-
+        $error = "Please enter your Registration ID and Password.";
     } else {
 
         $stmt = $conn->prepare(
@@ -24,9 +28,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         );
 
         if (!$stmt) {
-
-            $error = "Unable to process login. Please try again.";
-
+            error_log("Applicant login prepare failed: " . $conn->error);
+            $error = "Unable to process login right now. Please try again.";
         } else {
 
             $stmt->bind_param("s", $registration_id);
@@ -34,20 +37,21 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             $result = $stmt->get_result();
 
-            if ($user = $result->fetch_assoc()) {
+            if ($result && $result->num_rows === 1) {
+
+                $applicant = $result->fetch_assoc();
 
                 if (
-                    !empty($user["password_hash"]) &&
-                    password_verify($password, $user["password_hash"])
+                    !empty($applicant["password_hash"]) &&
+                    password_verify($password, $applicant["password_hash"])
                 ) {
 
                     session_regenerate_id(true);
 
-                    $_SESSION["applicant_id"] = $user["id"];
-                    $_SESSION["applicant_registration_id"] =
-                        $user["registration_id"];
-                    $_SESSION["applicant_name"] = $user["full_name"];
-                    $_SESSION["applicant_email"] = $user["email"];
+                    $_SESSION["applicant_id"] = $applicant["id"];
+                    $_SESSION["applicant_registration_id"] = $applicant["registration_id"];
+                    $_SESSION["applicant_name"] = $applicant["full_name"];
+                    $_SESSION["applicant_email"] = $applicant["email"];
 
                     $stmt->close();
 
@@ -55,13 +59,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     exit;
 
                 } else {
-
-                    $error = "Invalid Registration ID or password.";
+                    $error = "Incorrect Registration ID or Password.";
                 }
 
             } else {
-
-                $error = "Invalid Registration ID or password.";
+                $error = "Incorrect Registration ID or Password.";
             }
 
             $stmt->close();
@@ -69,165 +71,206 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     }
 }
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-
     <meta charset="UTF-8">
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Applicant Login | CareerConnect</title>
-
     <link rel="stylesheet" href="css/style.css">
 
     <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f4f7fb;
+            color: #243247;
+        }
+
+        nav {
+            background: #102b46;
+            padding: 18px 7%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        nav .logo {
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-decoration: none;
+        }
+
+        nav .links {
+            display: flex;
+            gap: 22px;
+            flex-wrap: wrap;
+        }
+
+        nav .links a {
+            color: white;
+            text-decoration: none;
+            font-size: 15px;
+        }
+
+        nav .links a:hover {
+            color: #f5bd55;
+        }
 
         .login-container {
+            width: 90%;
             max-width: 430px;
-            margin: 70px auto;
+            margin: 65px auto;
             padding: 35px;
             background: white;
-            border-radius: 15px;
-            box-shadow: 0 8px 30px rgba(0,0,0,.08);
+            border-radius: 12px;
+            box-shadow: 0 5px 25px rgba(0,0,0,0.08);
         }
 
         .login-container h2 {
             text-align: center;
-            color: #152c50;
+            color: #102b46;
             margin-bottom: 10px;
         }
 
-        .login-container .intro {
+        .subtitle {
             text-align: center;
-            color: #65748b;
-            margin-bottom: 25px;
+            color: #68778a;
+            margin-bottom: 28px;
         }
 
-        .login-container label {
+        label {
             display: block;
-            font-weight: 600;
-            margin-bottom: 7px;
-            color: #35445c;
+            margin: 15px 0 7px;
+            font-weight: bold;
         }
 
-        .login-container input {
+        input {
             width: 100%;
-            padding: 12px;
-            margin-bottom: 18px;
-            border: 1px solid #ccd6df;
-            border-radius: 7px;
-            box-sizing: border-box;
-            font: inherit;
+            padding: 13px;
+            border: 1px solid #ccd5df;
+            border-radius: 6px;
+            font-size: 15px;
         }
 
-        .login-container button {
+        input:focus {
+            outline: none;
+            border-color: #1769aa;
+        }
+
+        button {
             width: 100%;
             padding: 14px;
-            background: #16a085;
+            margin-top: 23px;
+            background: #1769aa;
             color: white;
             border: none;
-            border-radius: 7px;
-            font: inherit;
-            font-weight: 700;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: bold;
             cursor: pointer;
         }
 
-        .login-container button:hover {
-            background: #117a65;
+        button:hover {
+            background: #102b46;
         }
 
-        .error-message {
-            background: #fff0f0;
-            color: #a32222;
+        .error {
             padding: 12px;
-            border-radius: 7px;
-            margin-bottom: 18px;
-        }
-
-        .login-container p {
+            margin-bottom: 15px;
+            color: #a12626;
+            background: #ffeaea;
+            border-radius: 6px;
             text-align: center;
-            margin-top: 20px;
         }
 
-    </style>
+        .register-link {
+            text-align: center;
+            margin-top: 22px;
+        }
 
+        .register-link a {
+            color: #1769aa;
+            font-weight: bold;
+            text-decoration: none;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #68778a;
+        }
+    </style>
 </head>
 
 <body>
 
-<header>
+<nav>
+    <a href="index.php" class="logo">CareerConnect</a>
 
-    <nav class="navbar">
-
-        <h2>Career<span>Connect</span></h2>
-
-        <div class="nav-links">
-
-            <a href="index.php">Home</a>
-            <a href="index.php#about">About</a>
-            <a href="index.php#jobs">Jobs</a>
-
-        </div>
-
-    </nav>
-
-</header>
+    <div class="links">
+        <a href="index.php">Home</a>
+        <a href="index.php#about">About</a>
+        <a href="index.php#jobs">Jobs</a>
+    </div>
+</nav>
 
 <div class="login-container">
 
     <h2>Applicant Login</h2>
 
-    <p class="intro">
+    <p class="subtitle">
         Login to access your CareerConnect account.
     </p>
 
     <?php if ($error !== ""): ?>
-
-        <div class="error-message">
-            <?= htmlspecialchars($error) ?>
+        <div class="error">
+            <?php echo htmlspecialchars($error); ?>
         </div>
-
     <?php endif; ?>
 
-    <form method="POST">
+    <form method="POST" action="login.php">
 
-        <label>Registration ID</label>
-
+        <label for="registration_id">Registration ID</label>
         <input
             type="text"
+            id="registration_id"
             name="registration_id"
             placeholder="Enter your Registration ID"
+            value="<?php echo htmlspecialchars($_POST["registration_id"] ?? ""); ?>"
             required
-            value="<?= htmlspecialchars($_POST['registration_id'] ?? '') ?>"
         >
 
-        <label>Password</label>
-
+        <label for="password">Password</label>
         <input
             type="password"
+            id="password"
             name="password"
             placeholder="Enter your password"
             required
-            autocomplete="current-password"
         >
 
-        <button type="submit">
-            Login
-        </button>
+        <button type="submit">Login</button>
 
     </form>
 
-    <p>
+    <div class="register-link">
         Don't have an account?
         <a href="register.php">Register here</a>
-    </p>
+    </div>
 
 </div>
 
+<footer>
+    &copy; <?php echo date("Y"); ?> CareerConnect. All rights reserved.
+</footer>
+
 </body>
 </html>
-```
